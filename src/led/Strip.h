@@ -4,6 +4,7 @@
 #include "driver/rmt_tx.h"
 #include "LEDEncoder.h"
 #include "Color.h"
+#include "Panels.h"
 
 #include <array>
 #include <cstring>
@@ -13,7 +14,14 @@ namespace led
     template <unsigned int GpioPin, uint16_t Leds>
     struct Strip final
     {
-        Color color{};
+    public:
+        // jetzt inline → keine extra Definition in .cpp nötig
+        static inline uint8_t buffer[Leds][3] = {};
+
+        Color color_off = Color(0, 0, 0);
+
+        // Array für die Farben aller LEDs
+        std::array<Color, Leds> led_colors{};
 
         Strip()
         {
@@ -36,6 +44,40 @@ namespace led
             ESP_ERROR_CHECK(rmt_new_tx_channel(&channelConfig, &channel));
 
             transmitConfig.loop_count = 0;
+            led_colors.fill(color_off); // Alle LEDs aus beim Start
+        }
+
+        void setLed(int x, int y, const Color &c, uint8_t panel)
+        {
+            int matrixIndex = x / 10;
+            Panel p = panels[panel][matrixIndex];
+
+            int localX = x - (matrixIndex * 10);
+            int localY = y;
+
+            int tx = localX;
+            int ty = localY;
+
+            if (p.rotate90)
+            {
+                int tmp = tx;
+                tx = ty;
+                ty = 9 - tmp;
+            }
+            if (p.rotate180)
+            {
+                tx = 9 - tx;
+                ty = 9 - ty;
+            }
+            if (p.rotate270)
+            {
+                int tmp = tx;
+                tx = 9 - ty;
+                ty = tmp;
+            }
+
+            int localIndex = ty * 10 + tx;
+            led_colors[p.originX + localIndex] = c;
         }
 
         void enable() const
@@ -50,18 +92,17 @@ namespace led
 
         void transmit()
         {
-            auto colorArray = color.asGRB();
-
-            // TODO quick hack to see if this works, do proper strip
-            uint8_t buffer[Leds][3];
-
-            for (int i = 0; i < Leds; i++)
+            for (int i = 0; i < 3; i++)
             {
-                std::memcpy(buffer[i], colorArray.data(), 3);
-            }
+                for (int i = 0; i < Leds; i++)
+                {
+                    auto grb = led_colors[i].asGRB();
+                    std::memcpy(buffer[i], grb.data(), 3);
+                }
 
-            ESP_ERROR_CHECK(rmt_transmit(channel, &encoder, buffer, sizeof(Color) * Leds, &transmitConfig));
-            ESP_ERROR_CHECK(rmt_tx_wait_all_done(channel, -1));
+                ESP_ERROR_CHECK(rmt_transmit(channel, &encoder, buffer, sizeof(Color) * Leds, &transmitConfig));
+                ESP_ERROR_CHECK(rmt_tx_wait_all_done(channel, -1));
+            }
         }
 
     private:
@@ -70,4 +111,5 @@ namespace led
         LEDEncoder encoder{};
     };
 }
+
 #endif

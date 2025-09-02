@@ -7,10 +7,13 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "led/Color.h"
 #include "led/Strip.h"
 
 #include <cmath>
 #include <thread>
+
+#define PLOTTING
 
 const char *TAG = "Main";
 
@@ -23,24 +26,34 @@ extern "C" void app_main()
 
     ESP_LOGI(TAG, "Minimum free heap size: %" PRIu32 " bytes\n", esp_get_minimum_free_heap_size());
 
-    while (true)
-    {
-        TickType_t time = xTaskGetTickCount();
-        double hue = (std::sin(time / 200.0) * 180) + 180;
-
-        led.color.setFromHSV(hue, 1.0, 0.08); // On the Atom Matrix we need to reduce the value, otherwise we damage components
-
 #ifdef PLOTTING
-        printf(">hue:%f\n", hue);
-        printf(">red:%u\n", led.color.red);
-        printf(">green:%u\n", led.color.green);
-        printf(">blue:%u\n", led.color.blue);
+
+    // Beispiel: Matrix 60 x 10 (600 LEDs)
+    for (int y = 0; y < 10; ++y)
+    {
+        for (int x = 0; x < 40; ++x)
+        {
+            led::Color c;
+            int index = y * 40 + x;        // lineares Index (nur zum Berechnen der Farbe)
+            int hue = (index * 360) / 400; // Regenbogen
+            c.setFromHSV(hue, 1.0, 0.1);   // hue ∈ [0..360], saturation=1.0, value=0.1
+
+            // Panel 0 als Beispiel nehmen
+            led.setLed(x, y, c, 5);
+
+            led.transmit();
+            vTaskDelay(100 / portTICK_PERIOD_MS); // 100 ms warten
+
+            ESP_LOGI(TAG, "Sende LED-Daten (transmit)");
+            fflush(stdout);
+        }
+    }
+
 #endif
 
-        // send out color
-        led.transmit();
-        // std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
+    // send out color
+
+    // std::this_thread::sleep_for(std::chrono::milliseconds(10));
 
     led.disable();
 }
